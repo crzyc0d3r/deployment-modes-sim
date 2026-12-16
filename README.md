@@ -1,9 +1,6 @@
-# deployment-modes-sim
+# Comparing model deployment strategies
 
-A deterministic simulator that runs one multi-model workload through five
-deployment strategies — serverless (scale-to-zero and keep-warm), on-prem
-(dedicated GPUs and a shared multi-model server), and edge — and compares
-what each one actually costs you: latency, cold starts, money, and coverage.
+Simulate the same workload under five deployment strategies. Compare latency, cold starts, cost and coverage across serverless instances that scale to zero or stay warm, dedicated or shared on-premises GPUs, and edge devices.
 
 ## Why
 
@@ -40,34 +37,20 @@ request stream, five strategies, one comparison table.
 
 | File | Responsibility |
 |---|---|
-| `deployment_sim/models.py` | Model catalog: VRAM footprint, weight-load time (the cold start), per-request service time, edge eligibility, baseline traffic rate |
-| `deployment_sim/workload.py` | Deterministic bursty workload: per-model Poisson arrivals with burst windows and sparse quiet gaps (the gaps are what make scale-to-zero interesting) |
-| `deployment_sim/strategies.py` | The five strategies. Serverless instances track warm windows and billed seconds; the shared server tracks a VRAM budget with LRU eviction; edge filters by eligibility |
-| `deployment_sim/metrics.py` | Latency percentiles, coverage, cost per 1k requests, GPU utilization |
-| `deployment_sim/report.py` | Formatted comparison table plus a plain-English reading of the numbers |
-| `run_sim.py` | CLI entry point: generate workload → run all strategies → print report |
-| `tests/test_sim.py` | Sanity checks: dedicated never cold-starts, scale-to-zero is cheaper than keep-warm but pays for it in tail latency, LRU respects the VRAM budget and evicts under pressure, edge coverage is partial and free |
+| [`deployment_sim/models.py`](deployment_sim/models.py) | Model catalog: VRAM footprint, weight-load time (the cold start), per-request service time, edge eligibility, baseline traffic rate |
+| [`deployment_sim/workload.py`](deployment_sim/workload.py) | Deterministic bursty workload: per-model Poisson arrivals with burst windows and sparse quiet gaps (the gaps are what make scale-to-zero interesting) |
+| [`deployment_sim/strategies.py`](deployment_sim/strategies.py) | The five strategies. Serverless instances track warm windows and billed seconds; the shared server tracks a VRAM budget with LRU eviction; edge filters by eligibility |
+| [`deployment_sim/metrics.py`](deployment_sim/metrics.py) | Latency percentiles, coverage, cost per 1k requests, GPU utilization |
+| [`deployment_sim/report.py`](deployment_sim/report.py) | Formatted comparison table plus a plain-English reading of the numbers |
+| [`run_sim.py`](run_sim.py) | CLI entry point: generate workload → run all strategies → print report |
+| [`tests/test_sim.py`](tests/test_sim.py) | Sanity checks: dedicated never cold-starts, scale-to-zero is cheaper than keep-warm but pays for it in tail latency, LRU respects the VRAM budget and evicts under pressure, edge coverage is partial and free |
 
 How the pieces fit: `workload` produces one time-ordered request stream;
 every strategy in `strategies` consumes the *same* stream and returns a
 `StrategyResult`; `metrics` reduces each result to a `Summary`; `report`
 renders them side by side.
 
-```mermaid
-flowchart LR
-    W[workload.py<br/>bursty request stream] --> S1[serverless<br/>scale-to-zero]
-    W --> S2[serverless<br/>keep-warm]
-    W --> S3[onprem<br/>dedicated GPUs]
-    W --> S4[onprem shared<br/>LRU server]
-    W --> S5[edge<br/>on-device]
-    S1 & S2 & S3 & S4 & S5 --> M[metrics.py<br/>percentiles, cost, coverage]
-    M --> R[report.py<br/>comparison table]
-    subgraph shared server internals
-        S4 --> L{model loaded?}
-        L -- no --> E[evict LRU until it fits<br/>then pay load_s]
-        L -- yes --> Q[serve from residency]
-    end
-```
+![Comparing model deployment strategies · Architecture and data flow](docs/architecture.svg)
 
 ## Run it
 
@@ -91,7 +74,7 @@ No dependencies beyond the Python 3.10+ standard library.
   `local_load_s` (reloading from local NVMe, single-digit seconds) when a
   previously evicted model is requested again. That asymmetry is why an
   eviction is an inconvenience while a serverless cold start is an outage.
-- Prices ($4.50/GPU-h serverless, $2.50/GPU-h on-prem), the 120 s idle
+- Prices (USD 4.50/GPU-h serverless, USD 2.50/GPU-h on-prem), the 120 s idle
   timeout, and the 60 ms network hop are constants in `strategies.py` — edit
   them to match your provider.
 - The default catalog (2 + 4 + 6 + 14 = 26 GB of models vs a 20 GB shared
